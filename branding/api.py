@@ -67,3 +67,7 @@ async def run(task:str):
     return {"id":id}
 def query_insert(id):
     with psycopg.connect(os.environ["BRAND_DATABASE_URL"]) as c:c.execute("INSERT INTO brand_audit(action,target) VALUES('run_requested',%s)",(id,))
+
+@app.get("/api/opportunities",dependencies=[Depends(auth)])
+def opportunities():
+    return query("SELECT id,kind,payload,seen_at FROM brand_opportunities ORDER BY seen_at DESC LIMIT 100")
