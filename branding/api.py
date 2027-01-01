@@ -105,3 +105,16 @@ def outcome(body:Outcome):
     with psycopg.connect(os.environ["BRAND_DATABASE_URL"]) as c:
         c.execute("INSERT INTO brand_outcomes(id,kind,label,status) VALUES(%s,%s,%s,%s) ON CONFLICT(id) DO UPDATE SET kind=excluded.kind,label=excluded.label,status=excluded.status,updated_at=now()",(id,body.kind,body.label,body.status))
     return {"id":id}
+
+@app.get("/api/analytics/report",dependencies=[Depends(auth)])
+def analytics_report():
+    from branding.analytics_report import report,local_recommendations
+    with psycopg.connect(os.environ["BRAND_DATABASE_URL"]) as c:
+        rows=c.execute("SELECT day,metric,value FROM brand_metrics WHERE platform='linkedin' AND subject='account' AND metric IN ('impressions','engagements','followers','new_followers')").fetchall()
+        periods=report(rows)
+        return {"periods":periods,"recommendations":local_recommendations(periods),"funnels":c.execute("SELECT kind,status,count(*) FROM brand_outcomes GROUP BY kind,status ORDER BY kind,status").fetchall()}
+
+@app.get("/api/analytics/conversions",dependencies=[Depends(auth)])
+def historical_conversions():
+    from branding.outcome_history import conversions
+    return conversions(query("SELECT outcome_id,kind,status FROM brand_outcome_history ORDER BY seq"))

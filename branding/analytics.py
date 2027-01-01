@@ -14,7 +14,11 @@ def parse(raw,kind):
         sheet=w.active
         it=sheet.values
         headers=next(it,())
-        rows=(dict(zip(headers,r)) for r in it)
+        if {"date","metric","value"}.issubset(headers):
+            rows=(dict(zip(headers,r)) for r in it)
+        else:
+            from branding.analytics_report import native_rows
+            rows=native_rows(w)
     else: raise ValueError("unsupported format")
     out=[]
     for r in rows:
