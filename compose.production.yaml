@@ -21,6 +21,7 @@ services:
         condition: service_healthy
   api:
     build: .
+    env_file: [deployment/worker.env]
     secrets: [database_url,admin_token]
     environment:
       TEMPORAL_ADDRESS: ${TEMPORAL_ADDRESS:?external Temporal required}
