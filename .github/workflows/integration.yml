@@ -16,7 +16,7 @@ jobs:
         with:
           node-version: '22'
       - run: docker compose up -d --wait postgres
-      - run: for f in sql/00*.sql; do docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U branding -d branding < "$f"; done
+      - run: for f in sql/[0-9]*.sql; do docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U branding -d branding < "$f"; done
       - run: pip install -r requirements-dashboard.txt
       - run: python -m unittest discover -s tests -v
       - run: npm install && npm run build

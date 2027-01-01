@@ -1,0 +1,73 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: branding
+      POSTGRES_DB: branding
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password]
+    volumes: [production_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U branding -d branding"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  migrate:
+    build: .
+    command: ["python","-m","branding.deploy","migrate"]
+    secrets: [database_url]
+    depends_on:
+      postgres:
+        condition: service_healthy
+  api:
+    build: .
+    secrets: [database_url,admin_token]
+    environment:
+      TEMPORAL_ADDRESS: ${TEMPORAL_ADDRESS:?external Temporal required}
+      BRAND_LIVE_PUBLISH: "0"
+      BRAND_PUBLISH_KILL_SWITCH: "1"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports: ["127.0.0.1:8000:8000"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: ["/tmp"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready',timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+  worker:
+    build: .
+    profiles: ["worker"]
+    command: ["python","-m","branding.deploy","worker"]
+    secrets: [database_url,agentfabric_token]
+    env_file: [deployment/worker.env]
+    volumes: ["./deployment/evidence:/evidence:ro"]
+    environment:
+      TEMPORAL_ADDRESS: ${TEMPORAL_ADDRESS:?external Temporal required}
+      BRAND_SOURCE_DIR: /evidence
+      BRAND_LIVE_PUBLISH: "0"
+      BRAND_PUBLISH_KILL_SWITCH: "1"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: ["/tmp"]
+    restart: unless-stopped
+secrets:
+  postgres_password:
+    file: ./deployment/secrets/postgres_password
+  database_url:
+    file: ./deployment/secrets/database_url
+  admin_token:
+    file: ./deployment/secrets/admin_token
+  agentfabric_token:
+    file: ./deployment/secrets/agentfabric_token
+volumes:
+  production_data:

@@ -1,6 +1,8 @@
 import os,json,hashlib,re
 from pathlib import Path
-from urllib.request import Request,urlopen
+from urllib.request import Request,build_opener,HTTPRedirectHandler
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self,*args,**kwargs):return None
 import psycopg
 from temporalio import activity,workflow
 from temporalio.common import RetryPolicy
@@ -48,7 +50,10 @@ def generate_draft(task: str) -> str:
     base=os.environ["AGENTFABRIC_URL"].rstrip("/")
     if not base.startswith("https://"): raise ValueError("HTTPS required")
     req=Request(base+"/runtime/agents/brand/run",data=body.encode(),headers={"Authorization":"Bearer "+os.environ["AGENTFABRIC_TOKEN"],"Content-Type":"application/json"})
-    with urlopen(req,timeout=90) as r: result=json.load(r)
+    with build_opener(NoRedirect()).open(req,timeout=90) as r:
+        raw=r.read(1000001)
+        if len(raw)>1000000:raise ValueError('gateway response too large')
+        result=json.loads(raw)
     if result["status"]!="completed" or result["delegated_agent"]!="brand-"+task: raise ValueError("unexpected delegation")
     draft=json.loads(result["response"])
     if set(draft)!={"title","body","source_ids"} or not all(isinstance(draft[k],str) and draft[k].strip() for k in ("title","body")) or not isinstance(draft["source_ids"],list) or not draft["source_ids"] or not all(isinstance(x,str) and x in ids for x in draft["source_ids"]): raise ValueError("invalid draft")
