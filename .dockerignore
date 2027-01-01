@@ -1,0 +1,12 @@
+**
+!requirements*.txt
+!branding/
+!branding/**
+!sql/
+!sql/**
+!dashboard/
+!dashboard/**
+dashboard/node_modules
+dashboard/dist
+**/__pycache__
+**/.env*
