@@ -11,7 +11,10 @@ def generate_draft(task: str) -> str:
     from branding.agents import AGENTS
     if task not in AGENTS: raise ValueError("unknown task")
     run_id=activity.info().workflow_id
-    if os.getenv("BRAND_AUTODISCOVER")=="1" and task in ("research","linkedin","github-medium"):
+    if task=="linkedin":
+        from branding.content import research_sources
+        with psycopg.connect(os.environ["BRAND_DATABASE_URL"]) as c: sources=research_sources(c)
+    elif os.getenv("BRAND_AUTODISCOVER")=="1" and task in ("research","github-medium"):
         from branding.intelligence import collect
         sources=collect(task)
     else:
@@ -32,7 +35,7 @@ def generate_draft(task: str) -> str:
             if existing[0]=="completed": return run_id
             raise ValueError("previous attempt unresolved; manual reconciliation required")
         for period,env in (("day","DAILY_MICRO_USD"),("month","MONTHLY_MICRO_USD")):
-            used=c.execute("SELECT COALESCE(sum(reserved),0) FROM brand_runs WHERE created_at >= date_trunc(%s,now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'",(period,)).fetchone()[0]
+            used=c.execute("SELECT COALESCE(sum(COALESCE(actual_micro_usd,reserved)),0) FROM brand_runs WHERE created_at >= date_trunc(%s,now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'",(period,)).fetchone()[0]
             if amount<=0 or used+amount>int(os.environ[env]): raise ValueError("budget exceeded")
         c.execute("INSERT INTO brand_runs(id,task,reserved,state) VALUES(%s,%s,%s,'reserved')",(run_id,task,amount))
     # Token is injected by operator; never stored in workflow history.
@@ -45,7 +48,14 @@ def generate_draft(task: str) -> str:
     if set(draft)!={"title","body","source_ids"} or not all(isinstance(draft[k],str) and draft[k].strip() for k in ("title","body")) or not isinstance(draft["source_ids"],list) or not draft["source_ids"] or not all(isinstance(x,str) and x in ids for x in draft["source_ids"]): raise ValueError("invalid draft")
     payload=json.dumps({"task":task,"draft":draft,"sources":sources,"request_id":result["request_id"]},sort_keys=True)
     with psycopg.connect(os.environ["BRAND_DATABASE_URL"]) as c:
+        from branding.content import content_key
+        c.execute("SELECT pg_advisory_xact_lock(84203)")
+        key=content_key(draft)
+        if c.execute("SELECT 1 FROM brand_content_keys WHERE task=%s AND digest=%s",(task,key)).fetchone():
+            raise ValueError("duplicate generated content")
         c.execute("INSERT INTO brand_drafts VALUES(%s,%s,%s,'pending')",(run_id,payload,hashlib.sha256(payload.encode()).hexdigest()))
+        c.execute("INSERT INTO brand_content_keys VALUES(%s,%s,%s)",(task,key,run_id))
+        c.execute("INSERT INTO brand_audit(action,target) VALUES('draft_created',%s)",(run_id,))
         c.execute("UPDATE brand_runs SET state='completed' WHERE id=%s",(run_id,))
     return run_id
 

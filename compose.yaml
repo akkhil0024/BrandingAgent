@@ -1,0 +1,28 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: branding
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set password}
+      POSTGRES_DB: branding
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: ["brand_data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U branding"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  temporal:
+    image: temporalio/auto-setup:1.27.2
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB: postgres12
+      DB_PORT: 5432
+      POSTGRES_USER: branding
+      POSTGRES_PWD: ${POSTGRES_PASSWORD:?set password}
+      POSTGRES_SEEDS: postgres
+    ports: ["127.0.0.1:7233:7233"]
+volumes:
+  brand_data:
