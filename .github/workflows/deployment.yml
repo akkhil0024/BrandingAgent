@@ -1,0 +1,27 @@
+name: Deployment smoke
+on: [push, pull_request]
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    env:
+      TEMPORAL_ADDRESS: unused.invalid:7233
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir -p deployment/secrets deployment/evidence
+          cp deployment/worker.env.example deployment/worker.env
+          printf test-only > deployment/secrets/postgres_password
+          printf postgresql://branding:test-only@postgres:5432/branding > deployment/secrets/database_url
+          printf test-only-operator-token-123456789012345 > deployment/secrets/admin_token
+          printf unused > deployment/secrets/agentfabric_token
+          chmod 644 deployment/secrets/*
+      - run: docker compose -f compose.production.yaml config --quiet
+      - run: docker compose -f compose.production.yaml up -d --build --wait api
+      - run: |
+          curl --fail http://127.0.0.1:8000/health/ready
+          curl --fail http://127.0.0.1:8000/
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/publications)" = 401
+          curl --fail -H 'Authorization: Bearer test-only-operator-token-123456789012345' http://127.0.0.1:8000/api/publications
+          docker compose -f compose.production.yaml exec -T api python -c 'import os; from branding.publishing import enabled; assert os.getuid()!=0 and not enabled()'
+      - if: always()
+        run: docker compose -f compose.production.yaml down -v
