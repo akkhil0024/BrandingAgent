@@ -23,5 +23,14 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/publications)" = 401
           curl --fail -H 'Authorization: Bearer test-only-operator-token-123456789012345' http://127.0.0.1:8000/api/publications
           docker compose -f compose.production.yaml exec -T api python -c 'import os; from branding.publishing import enabled; assert os.getuid()!=0 and not enabled()'
+      - name: Encrypted restore drill
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y age
+          age-keygen -o /tmp/brand-test-key
+          export BACKUP_AGE_RECIPIENT="$(age-keygen -y /tmp/brand-test-key)"
+          sh deployment/backup-encrypted.sh /tmp/brand-test.age
+          sh deployment/restore-drill.sh /tmp/brand-test.age /tmp/brand-test-key
+          rm -f /tmp/brand-test.age /tmp/brand-test-key
       - if: always()
         run: docker compose -f compose.production.yaml down -v

@@ -10,6 +10,12 @@ from datetime import timedelta
 
 @activity.defn
 def generate_draft(task: str) -> str:
+    from branding.observability import execution,provenance
+    from branding.agents import AGENTS
+    if task not in AGENTS:raise ValueError('unknown task')
+    with execution(task),provenance(task):return _generate_draft(task)
+
+def _generate_draft(task: str) -> str:
     from branding.agents import AGENTS
     if task not in AGENTS: raise ValueError("unknown task")
     run_id=activity.info().workflow_id

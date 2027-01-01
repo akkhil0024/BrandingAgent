@@ -35,10 +35,15 @@ def provenance(task):
         yield
         return
     if not base.startswith("https://"):raise ValueError("AgentTracer HTTPS required")
-    with httpx.Client(timeout=10,follow_redirects=False) as c:
+    from urllib.parse import urlsplit
+    parsed=urlsplit(base)
+    if not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:raise ValueError("invalid provenance endpoint")
+    token=os.environ.get("BRAND_AGENTTRACER_TOKEN")
+    if not token:raise ValueError("AgentTracer authentication required")
+    with httpx.Client(timeout=10,follow_redirects=False,headers={"Authorization":"Bearer "+token}) as c:
         def post(path,data=None):
             r=c.post(base.rstrip("/")+path,json=data);r.raise_for_status();return r.json()
-        tid=post("/traces")["trace_id"]
+        tid=str(uuid.UUID(post("/traces")["trace_id"]))
         event={"trace_id":tid,"span_id":str(uuid.uuid4()),"agent_id":"brand-"+task,"actor_id":"branding-worker"}
         def record(kind):
             post("/events",{**event,"event_id":str(uuid.uuid4()),"kind":kind})

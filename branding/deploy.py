@@ -11,6 +11,8 @@ def configure(role):
         os.environ["BRAND_ADMIN_TOKEN"]=secret("admin_token")
     if role=="worker":
         os.environ["AGENTFABRIC_TOKEN"]=secret("agentfabric_token")
+        if os.getenv("BRAND_AGENTTRACER_URL"):
+            os.environ["BRAND_AGENTTRACER_TOKEN"]=secret("agenttracer_token")
 def migrate():
     # Fresh deployment only; existing installations require an audited baseline.
     with psycopg.connect(os.environ["BRAND_DATABASE_URL"],autocommit=True) as c:
@@ -26,6 +28,9 @@ def migrate():
             c.execute("INSERT INTO brand_schema_history VALUES(%s,%s)",(p.name,h))
 def main():
     role=sys.argv[1];configure(role)
+    if role in ('api','worker'):
+        from branding.observability import setup
+        setup()
     if role=="migrate":migrate()
     elif role=="api":
         import uvicorn
@@ -34,6 +39,9 @@ def main():
         app.mount("/",StaticFiles(directory="/app/static",html=True),name="dashboard")
         uvicorn.run(app,host="0.0.0.0",port=8000,access_log=False)
     elif role=="worker":
+        from prometheus_client import start_http_server
+        if os.getenv("BRAND_WORKER_METRICS_PORT"):
+            start_http_server(int(os.environ["BRAND_WORKER_METRICS_PORT"]))
         from branding.schedule import main
         sys.argv=[sys.argv[0],"worker"]
         asyncio.run(main())

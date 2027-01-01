@@ -60,7 +60,7 @@ def export(id:str):
 async def run(task:str):
     if task not in AGENTS:raise HTTPException(400,"Unknown task")
     from temporalio.client import Client
-    client=await Client.connect(os.environ["TEMPORAL_ADDRESS"],namespace=os.getenv("TEMPORAL_NAMESPACE","default"))
+    client=await __import__("branding.temporal_connection",fromlist=["connect"]).connect()
     id="manual-"+str(uuid.uuid4())
     await client.start_workflow("BrandWorkflow",task,id=id,task_queue="branding")
     query_insert(id)
@@ -168,3 +168,16 @@ def ready():
             c.execute("SELECT 1 FROM brand_oauth_tokens LIMIT 1")
     except Exception:raise HTTPException(503,"Database unavailable") from None
     return {"status":"ready"}
+
+@app.get("/metrics",include_in_schema=False)
+def metrics():
+    from prometheus_client import generate_latest,CONTENT_TYPE_LATEST
+    from fastapi.responses import Response
+    from branding.observability import BUDGET
+    with psycopg.connect(os.environ["BRAND_DATABASE_URL"]) as c:
+        for period,key in (("day","DAILY_MICRO_USD"),("month","MONTHLY_MICRO_USD")):
+            limit=int(os.getenv(key,"0"))
+            if limit>0:
+                used=c.execute("SELECT COALESCE(sum(COALESCE(actual_micro_usd,reserved)),0) FROM brand_runs WHERE created_at >= date_trunc(%s,now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'",(period,)).fetchone()[0]
+                BUDGET.labels(period).set(float(used)/limit)
+    return Response(generate_latest(),media_type=CONTENT_TYPE_LATEST)
