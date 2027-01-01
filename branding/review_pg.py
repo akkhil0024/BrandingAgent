@@ -8,7 +8,9 @@ def review(id,decision=None,expected=None):
             if row[2]!="pending" or expected!=row[1]: raise ValueError("approval mismatch")
             c.execute("INSERT INTO brand_reviews(id,hash,decision) VALUES(%s,%s,%s)",(id,expected,decision))
             # Existing state constraint permits only pending/approved; rejection is terminal in review ledger.
-            if decision=="approved": c.execute("UPDATE brand_drafts SET state='approved' WHERE id=%s",(id,))
+            c.execute("UPDATE brand_drafts SET state=%s WHERE id=%s",(decision,id))
+            c.execute("INSERT INTO brand_audit(action,target) VALUES(%s,%s)",(decision,id))
+            row=(row[0],row[1],decision)
         if decision=="export":
             approved=c.execute("SELECT 1 FROM brand_reviews WHERE id=%s AND hash=%s AND decision='approved'",(id,row[1])).fetchone()
             if row[2]!="approved" or not approved: raise ValueError("approval required")
