@@ -1,0 +1,1 @@
+Dashboard displays observed conversion counts and rates, with unavailable denominators shown as a dash. Existing outcome IDs can be supplied to update status rather than create duplicate leads. Apply all migrations through 008 before use. Full native workbook mapping still requires a real export fixture; no publication or schedule changes.
