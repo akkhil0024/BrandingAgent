@@ -1,0 +1,24 @@
+services:
+  api:
+    environment:
+      TEMPORAL_TLS: "1"
+      TEMPORAL_CA: /run/secrets/temporal_ca
+      TEMPORAL_CLIENT_CERT: /run/secrets/temporal_cert
+      TEMPORAL_CLIENT_KEY: /run/secrets/temporal_key
+    secrets: [temporal_ca,temporal_cert,temporal_key]
+  worker:
+    environment:
+      TEMPORAL_TLS: "1"
+      TEMPORAL_CA: /run/secrets/temporal_ca
+      TEMPORAL_CLIENT_CERT: /run/secrets/temporal_cert
+      TEMPORAL_CLIENT_KEY: /run/secrets/temporal_key
+    secrets: [temporal_ca,temporal_cert,temporal_key,agenttracer_token]
+secrets:
+  temporal_ca:
+    file: ./deployment/secrets/temporal_ca
+  temporal_cert:
+    file: ./deployment/secrets/temporal_cert
+  temporal_key:
+    file: ./deployment/secrets/temporal_key
+  agenttracer_token:
+    file: ./deployment/secrets/agenttracer_token
