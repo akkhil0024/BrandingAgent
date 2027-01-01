@@ -26,6 +26,9 @@ def migrate():
             c.execute("INSERT INTO brand_schema_history VALUES(%s,%s)",(p.name,h))
 def main():
     role=sys.argv[1];configure(role)
+    if role in ('api','worker'):
+        from branding.observability import setup
+        setup()
     if role=="migrate":migrate()
     elif role=="api":
         import uvicorn
