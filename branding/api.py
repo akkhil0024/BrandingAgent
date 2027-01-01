@@ -157,3 +157,14 @@ def oauth_disconnect():
 def export_medium(id:str,format:str,hash:str):
     try:return medium_export(id,hash,format)
     except ValueError:raise HTTPException(409,"Export denied")
+
+@app.get("/health/live")
+def live():return {"status":"ok"}
+@app.get("/health/ready")
+def ready():
+    try:
+        with psycopg.connect(os.environ["BRAND_DATABASE_URL"],connect_timeout=3) as c:
+            c.execute("SELECT 1 FROM brand_publications LIMIT 1")
+            c.execute("SELECT 1 FROM brand_oauth_tokens LIMIT 1")
+    except Exception:raise HTTPException(503,"Database unavailable") from None
+    return {"status":"ready"}
