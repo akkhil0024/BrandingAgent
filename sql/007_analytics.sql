@@ -1,0 +1,2 @@
+CREATE TABLE IF NOT EXISTS brand_metrics(day date NOT NULL, platform text NOT NULL, subject text NOT NULL, metric text NOT NULL, value bigint NOT NULL CHECK(value>=0), topic text NOT NULL DEFAULT '', PRIMARY KEY(day,platform,subject,metric));
+CREATE TABLE IF NOT EXISTS brand_outcomes(id uuid PRIMARY KEY, kind text NOT NULL CHECK(kind IN ('recruiter','consulting','conference')), label text NOT NULL, status text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now());

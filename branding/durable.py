@@ -11,7 +11,10 @@ def generate_draft(task: str) -> str:
     from branding.agents import AGENTS
     if task not in AGENTS: raise ValueError("unknown task")
     run_id=activity.info().workflow_id
-    if os.getenv("BRAND_OPPORTUNITIES")=="1" and task in ("networking","conference"):
+    if task=="analytics" and os.getenv("BRAND_ANALYTICS")=="1":
+        from branding.analytics import recommendation_sources
+        with psycopg.connect(os.environ["BRAND_DATABASE_URL"]) as c: sources=recommendation_sources(c)
+    elif os.getenv("BRAND_OPPORTUNITIES")=="1" and task in ("networking","conference"):
         from branding.opportunities import collect
         sources=collect(task)
     elif task=="linkedin":
