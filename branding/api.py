@@ -1,0 +1,64 @@
+import os,secrets,json,hashlib,uuid
+import psycopg
+from fastapi import FastAPI,Depends,HTTPException
+from fastapi.security import HTTPBearer
+from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel,Field
+from branding.review_pg import review
+from branding.agents import AGENTS
+from branding.schedule import SCHEDULES
+from branding.content import content_key
+app=FastAPI(title="Brand Command Center")
+def auth(credentials=Depends(HTTPBearer())):
+    key=os.environ.get("BRAND_ADMIN_TOKEN","")
+    if len(key)<32 or not secrets.compare_digest(credentials.credentials,key): raise HTTPException(403,"Forbidden")
+def query(sql,args=()):
+    with psycopg.connect(os.environ["BRAND_DATABASE_URL"]) as c:
+        return c.execute(sql,args).fetchall()
+@app.get("/api/overview",dependencies=[Depends(auth)])
+def overview():
+    return {"drafts":query("SELECT id,state,payload::jsonb->>'task' FROM brand_drafts ORDER BY id DESC LIMIT 100"),"cost":query("SELECT task,sum(reserved),count(*) FROM brand_runs GROUP BY task"),"schedules":SCHEDULES,"schedule_status":"configured, not live status","audit":query("SELECT seq,action,target,created_at FROM brand_audit ORDER BY seq DESC LIMIT 100")}
+@app.get("/api/research",dependencies=[Depends(auth)])
+def research():
+    return query("SELECT id,url,body,collected_at FROM brand_knowledge ORDER BY collected_at DESC LIMIT 50")
+@app.get("/api/drafts/{id}",dependencies=[Depends(auth)])
+def draft(id:str):
+    try:return review(id)
+    except ValueError:raise HTTPException(404,"Draft unavailable")
+class Decision(BaseModel):
+    hash:str
+    decision:str
+@app.post("/api/drafts/{id}/review",dependencies=[Depends(auth)])
+def decide(id:str,body:Decision):
+    if body.decision not in ("approved","rejected"):raise HTTPException(400,"Invalid decision")
+    try:return review(id,body.decision,body.hash)
+    except (ValueError,psycopg.IntegrityError):raise HTTPException(409,"Review conflict")
+class Edit(BaseModel):
+    hash:str
+    title:str=Field(min_length=1,max_length=300)
+    body:str=Field(min_length=1,max_length=20000)
+@app.put("/api/drafts/{id}",dependencies=[Depends(auth)])
+def edit(id:str,body:Edit):
+    with psycopg.connect(os.environ["BRAND_DATABASE_URL"]) as c:
+        row=c.execute("SELECT payload,hash,state FROM brand_drafts WHERE id=%s FOR UPDATE",(id,)).fetchone()
+        if not row or row[2]!="pending" or row[1]!=body.hash or hashlib.sha256(row[0].encode()).hexdigest()!=row[1]:raise HTTPException(409,"Edit conflict")
+        p=json.loads(row[0]);p["draft"].update(title=body.title,body=body.body)
+        raw=json.dumps(p,sort_keys=True);h=hashlib.sha256(raw.encode()).hexdigest()
+        c.execute("UPDATE brand_drafts SET payload=%s,hash=%s WHERE id=%s",(raw,h,id))
+        c.execute("INSERT INTO brand_audit(action,target) VALUES('edited',%s)",(id,))
+    return {"hash":h}
+@app.get("/api/drafts/{id}/export",response_class=PlainTextResponse,dependencies=[Depends(auth)])
+def export(id:str):
+    try:return review(id,"export")
+    except ValueError:raise HTTPException(409,"Approval required")
+@app.post("/api/run/{task}",dependencies=[Depends(auth)])
+async def run(task:str):
+    if task not in AGENTS:raise HTTPException(400,"Unknown task")
+    from temporalio.client import Client
+    client=await Client.connect(os.environ["TEMPORAL_ADDRESS"],namespace=os.getenv("TEMPORAL_NAMESPACE","default"))
+    id="manual-"+str(uuid.uuid4())
+    await client.start_workflow("BrandWorkflow",task,id=id,task_queue="branding")
+    query_insert(id)
+    return {"id":id}
+def query_insert(id):
+    with psycopg.connect(os.environ["BRAND_DATABASE_URL"]) as c:c.execute("INSERT INTO brand_audit(action,target) VALUES('run_requested',%s)",(id,))
