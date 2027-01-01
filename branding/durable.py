@@ -35,7 +35,7 @@ def generate_draft(task: str) -> str:
             if existing[0]=="completed": return run_id
             raise ValueError("previous attempt unresolved; manual reconciliation required")
         for period,env in (("day","DAILY_MICRO_USD"),("month","MONTHLY_MICRO_USD")):
-            used=c.execute("SELECT COALESCE(sum(reserved),0) FROM brand_runs WHERE created_at >= date_trunc(%s,now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'",(period,)).fetchone()[0]
+            used=c.execute("SELECT COALESCE(sum(COALESCE(actual_micro_usd,reserved)),0) FROM brand_runs WHERE created_at >= date_trunc(%s,now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'",(period,)).fetchone()[0]
             if amount<=0 or used+amount>int(os.environ[env]): raise ValueError("budget exceeded")
         c.execute("INSERT INTO brand_runs(id,task,reserved,state) VALUES(%s,%s,%s,'reserved')",(run_id,task,amount))
     # Token is injected by operator; never stored in workflow history.
