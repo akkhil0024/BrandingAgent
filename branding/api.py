@@ -71,3 +71,37 @@ def query_insert(id):
 @app.get("/api/opportunities",dependencies=[Depends(auth)])
 def opportunities():
     return query("SELECT id,kind,payload,seen_at FROM brand_opportunities ORDER BY seen_at DESC LIMIT 100")
+
+from fastapi import Request
+from branding.analytics import parse,persist,github,summary
+@app.post("/api/analytics/import/{kind}",dependencies=[Depends(auth)])
+async def import_metrics(kind:str,request:Request):
+    raw=bytearray()
+    async for chunk in request.stream():
+        raw.extend(chunk)
+        if len(raw)>2000000:raise HTTPException(413,"File too large")
+    try:rows=parse(bytes(raw),kind)
+    except (ValueError,KeyError,TypeError,UnicodeError):raise HTTPException(400,"Invalid normalized analytics file")
+    with psycopg.connect(os.environ["BRAND_DATABASE_URL"]) as c:persist(c,rows)
+    return {"rows":len(rows)}
+@app.post("/api/analytics/github",dependencies=[Depends(auth)])
+def collect_github():
+    rows=github()
+    with psycopg.connect(os.environ["BRAND_DATABASE_URL"]) as c:persist(c,rows)
+    return {"rows":len(rows)}
+@app.get("/api/analytics",dependencies=[Depends(auth)])
+def analytics():
+    with psycopg.connect(os.environ["BRAND_DATABASE_URL"]) as c:
+        return {"series":summary(c),"topics":c.execute("SELECT topic,metric,sum(value) FROM brand_metrics WHERE platform='linkedin' AND subject<>'account' AND metric IN ('impressions','engagements') AND topic<>'' GROUP BY topic,metric").fetchall(),"outcomes":c.execute("SELECT id,kind,label,status,updated_at FROM brand_outcomes ORDER BY updated_at DESC LIMIT 100").fetchall()}
+class Outcome(BaseModel):
+    kind:str
+    label:str=Field(min_length=1,max_length=200)
+    status:str=Field(min_length=1,max_length=80)
+    id:uuid.UUID|None=None
+@app.post("/api/analytics/outcomes",dependencies=[Depends(auth)])
+def outcome(body:Outcome):
+    if body.kind not in ("recruiter","consulting","conference"):raise HTTPException(400,"Invalid kind")
+    id=body.id or uuid.uuid4()
+    with psycopg.connect(os.environ["BRAND_DATABASE_URL"]) as c:
+        c.execute("INSERT INTO brand_outcomes(id,kind,label,status) VALUES(%s,%s,%s,%s) ON CONFLICT(id) DO UPDATE SET kind=excluded.kind,label=excluded.label,status=excluded.status,updated_at=now()",(id,body.kind,body.label,body.status))
+    return {"id":id}
