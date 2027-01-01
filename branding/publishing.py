@@ -24,6 +24,8 @@ def authorize(id,expected,account):
         p=approved(c,id,expected)
         if p["task"]!="linkedin":raise ValueError("wrong destination")
         body=p["draft"]["body"]
+        from branding.publication_security import confidentiality
+        confidentiality(body)
         if not 1<=len(body)<=3000:raise ValueError("invalid post length")
         data={"id":str(uuid.uuid4()),"draft":id,"hash":expected,"account":account,"body_hash":digest(body),"destination":"linkedin","action":"publish","expires":int(time.time())+600}
         signature=sign(data)
@@ -39,8 +41,8 @@ def send_linkedin(body,account,token,client):
     return r.headers["x-restli-id"]
 def publish(id,client=None):
     if not enabled():raise ValueError("publishing disabled")
-    token=os.environ.get("BRAND_LINKEDIN_ACCESS_TOKEN")
-    if not token:raise ValueError("OAuth token required")
+    from branding.oauth_store import token_for
+    token=token_for(os.environ["BRAND_LINKEDIN_AUTHOR"])
     with psycopg.connect(os.environ["BRAND_DATABASE_URL"]) as c:
         row=c.execute("SELECT draft_id,draft_hash,account,body_hash,approval,state,expires_at,external_id FROM brand_publications WHERE id=%s FOR UPDATE",(id,)).fetchone()
         if not row:raise ValueError("unknown publication")
@@ -51,6 +53,8 @@ def publish(id,client=None):
         verify(data,sig)
         if account!=os.getenv("BRAND_LINKEDIN_AUTHOR"):raise ValueError("account mismatch")
         body=approved(c,draft,h)["draft"]["body"]
+        from branding.publication_security import confidentiality
+        confidentiality(body)
         if digest(body)!=bh:raise ValueError("content changed")
         c.execute("UPDATE brand_publications SET state='sending' WHERE id=%s",(id,))
         c.execute("INSERT INTO brand_audit(action,target) VALUES('publication_sending',%s)",(str(id),))

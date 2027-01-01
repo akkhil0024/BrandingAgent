@@ -118,3 +118,42 @@ def analytics_report():
 def historical_conversions():
     from branding.outcome_history import conversions
     return conversions(query("SELECT outcome_id,kind,status FROM brand_outcome_history ORDER BY seq"))
+
+from branding.publishing import authorize,medium_export,enabled
+from branding.publication_security import transition
+from branding.oauth_store import start,callback,disconnect
+class PublishApproval(BaseModel):
+    draft_id:str
+    hash:str
+    account:str
+    confirm:bool
+@app.post("/api/publications/approve",dependencies=[Depends(auth)])
+def publication_approve(body:PublishApproval):
+    if not body.confirm:raise HTTPException(400,"Explicit confirmation required")
+    try:return authorize(body.draft_id,body.hash,body.account)
+    except (ValueError,psycopg.IntegrityError):raise HTTPException(409,"Publication approval denied")
+@app.get("/api/publications",dependencies=[Depends(auth)])
+def publications():
+    return {"enabled":enabled(),"rows":query("SELECT id,draft_id,account,state,expires_at,external_id FROM brand_publications ORDER BY created_at DESC LIMIT 100")}
+class PublicationAction(BaseModel):
+    action:str
+    reference:str|None=None
+@app.post("/api/publications/{id}/transition",dependencies=[Depends(auth)])
+def publication_transition(id:uuid.UUID,body:PublicationAction):
+    try:return {"state":transition(id,body.action,body.reference)}
+    except ValueError:raise HTTPException(409,"Invalid transition")
+@app.post("/api/oauth/linkedin/start",dependencies=[Depends(auth)])
+def oauth_start():return {"url":start()}
+@app.get("/api/oauth/linkedin/callback",response_class=PlainTextResponse)
+def oauth_callback(code:str,state:str):
+    try:callback(code,state)
+    except Exception:raise HTTPException(400,"OAuth connection failed") from None
+    return "Account connected. Close this window."
+@app.post("/api/oauth/linkedin/disconnect",dependencies=[Depends(auth)])
+def oauth_disconnect():
+    disconnect(os.environ["BRAND_LINKEDIN_AUTHOR"])
+    return {"disconnected":True}
+@app.get("/api/drafts/{id}/medium/{format}",response_class=PlainTextResponse,dependencies=[Depends(auth)])
+def export_medium(id:str,format:str,hash:str):
+    try:return medium_export(id,hash,format)
+    except ValueError:raise HTTPException(409,"Export denied")
