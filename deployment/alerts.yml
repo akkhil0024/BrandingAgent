@@ -1,0 +1,9 @@
+groups:
+  - name: branding
+    rules:
+      - alert: BrandBudgetNearLimit
+        expr: brand_budget_fraction >= 0.8
+        for: 5m
+      - alert: BrandApiUnavailable
+        expr: up{job="branding"} == 0
+        for: 2m
