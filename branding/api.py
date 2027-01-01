@@ -17,7 +17,7 @@ def query(sql,args=()):
         return c.execute(sql,args).fetchall()
 @app.get("/api/overview",dependencies=[Depends(auth)])
 def overview():
-    return {"drafts":query("SELECT id,state,payload::jsonb->>'task' FROM brand_drafts ORDER BY id DESC LIMIT 100"),"cost":query("SELECT task,sum(reserved),count(*) FROM brand_runs GROUP BY task"),"schedules":SCHEDULES,"schedule_status":"configured, not live status","audit":query("SELECT seq,action,target,created_at FROM brand_audit ORDER BY seq DESC LIMIT 100")}
+    return {"drafts":query("SELECT id,state,payload::jsonb->>'task' FROM brand_drafts ORDER BY id DESC LIMIT 100"),"cost":query("SELECT task,sum(reserved),count(*),sum(actual_micro_usd),count(actual_micro_usd) FROM brand_runs GROUP BY task"),"schedules":SCHEDULES,"schedule_status":"configured, not live status","audit":query("SELECT seq,action,target,created_at FROM brand_audit ORDER BY seq DESC LIMIT 100")}
 @app.get("/api/research",dependencies=[Depends(auth)])
 def research():
     return query("SELECT id,url,body,collected_at FROM brand_knowledge ORDER BY collected_at DESC LIMIT 50")
@@ -44,6 +44,11 @@ def edit(id:str,body:Edit):
         if not row or row[2]!="pending" or row[1]!=body.hash or hashlib.sha256(row[0].encode()).hexdigest()!=row[1]:raise HTTPException(409,"Edit conflict")
         p=json.loads(row[0]);p["draft"].update(title=body.title,body=body.body)
         raw=json.dumps(p,sort_keys=True);h=hashlib.sha256(raw.encode()).hexdigest()
+        c.execute("SELECT pg_advisory_xact_lock(84203)")
+        key=content_key(p["draft"])
+        if c.execute("SELECT 1 FROM brand_content_keys WHERE task=%s AND digest=%s AND draft_id<>%s",(p["task"],key,id)).fetchone():raise HTTPException(409,"Duplicate content")
+        c.execute("DELETE FROM brand_content_keys WHERE draft_id=%s",(id,))
+        c.execute("INSERT INTO brand_content_keys VALUES(%s,%s,%s)",(p["task"],key,id))
         c.execute("UPDATE brand_drafts SET payload=%s,hash=%s WHERE id=%s",(raw,h,id))
         c.execute("INSERT INTO brand_audit(action,target) VALUES('edited',%s)",(id,))
     return {"hash":h}
