@@ -1,0 +1,2 @@
+CREATE TABLE IF NOT EXISTS brand_runs(id text PRIMARY KEY,task text NOT NULL,reserved bigint NOT NULL CHECK(reserved>0),state text NOT NULL CHECK(state IN ('reserved','completed')),created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS brand_drafts(id text PRIMARY KEY REFERENCES brand_runs(id),payload text NOT NULL,hash text NOT NULL,state text NOT NULL CHECK(state IN ('pending','approved')));
