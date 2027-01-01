@@ -113,3 +113,8 @@ def analytics_report():
         rows=c.execute("SELECT day,metric,value FROM brand_metrics WHERE platform='linkedin' AND subject='account' AND metric IN ('impressions','engagements','followers','new_followers')").fetchall()
         periods=report(rows)
         return {"periods":periods,"recommendations":local_recommendations(periods),"funnels":c.execute("SELECT kind,status,count(*) FROM brand_outcomes GROUP BY kind,status ORDER BY kind,status").fetchall()}
+
+@app.get("/api/analytics/conversions",dependencies=[Depends(auth)])
+def historical_conversions():
+    from branding.outcome_history import conversions
+    return conversions(query("SELECT outcome_id,kind,status FROM brand_outcome_history ORDER BY seq"))
