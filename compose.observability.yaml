@@ -1,0 +1,34 @@
+services:
+  collector:
+    image: otel/opentelemetry-collector:0.120.0
+    command: ["--config=/etc/otel/config.yaml"]
+    volumes: ["./deployment/otel.yaml:/etc/otel/config.yaml:ro"]
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    volumes: ["./deployment/prometheus.yml:/etc/prometheus/prometheus.yml:ro","./deployment/alerts.yml:/etc/prometheus/alerts.yml:ro","prom_data:/prometheus"]
+    ports: ["127.0.0.1:9090:9090"]
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    volumes: ["./deployment/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro"]
+    ports: ["127.0.0.1:9093:9093"]
+  grafana:
+    image: grafana/grafana:11.6.0
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_password
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    secrets: [grafana_password]
+    volumes: ["grafana_data:/var/lib/grafana","./deployment/grafana-provisioning:/etc/grafana/provisioning:ro","./deployment/grafana-dashboard.json:/var/lib/branding-dashboards/branding.json:ro"]
+    ports: ["127.0.0.1:3000:3000"]
+  api:
+    environment:
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://collector:4318/v1/traces
+  worker:
+    environment:
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://collector:4318/v1/traces
+      BRAND_WORKER_METRICS_PORT: "9101"
+secrets:
+  grafana_password:
+    file: ./deployment/secrets/grafana_password
+volumes:
+  prom_data:
+  grafana_data:
