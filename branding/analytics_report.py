@@ -5,7 +5,12 @@ def native_rows(w):
     for sheet in w:
         if sheet.title.strip().lower() not in ("engagement","followers"):continue
         headers=None
+        last_day=None
+        total=None
         for row in sheet.values:
+            if sheet.title.strip().lower()=="followers" and str(row[0] or "").strip().lower()=="total followers" and len(row)>1:
+                total=row[1]
+                continue
             if headers is None:
                 h=[str(x or "").strip().lower() for x in row]
                 if "date" in h and any(x in aliases for x in h):headers=h
@@ -16,8 +21,11 @@ def native_rows(w):
             if isinstance(day,str):
                 try:day=dt.date.fromisoformat(day)
                 except ValueError:day=dt.datetime.strptime(day,"%m/%d/%Y").date()
+            last_day=max(last_day,day.date() if isinstance(day,dt.datetime) else day) if last_day else (day.date() if isinstance(day,dt.datetime) else day)
             for key,metric in aliases.items():
                 if r.get(key) is not None:yield {"date":day,"metric":metric,"value":r[key]}
+        if total is not None and last_day is not None:
+            yield {"date":last_day,"metric":"followers","value":total}
 def report(rows):
     periods={}
     for day,metric,value in sorted(rows):
