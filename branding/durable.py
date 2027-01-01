@@ -11,7 +11,11 @@ def generate_draft(task: str) -> str:
     from branding.agents import AGENTS
     if task not in AGENTS: raise ValueError("unknown task")
     run_id=activity.info().workflow_id
-    sources=json.loads((Path(os.environ["BRAND_SOURCE_DIR"])/(task+".json")).read_text())
+    if os.getenv("BRAND_AUTODISCOVER")=="1" and task in ("research","linkedin","github-medium"):
+        from branding.intelligence import collect
+        sources=collect(task)
+    else:
+        sources=json.loads((Path(os.environ["BRAND_SOURCE_DIR"])/(task+".json")).read_text())
     if not isinstance(sources,list) or not 1<=len(sources)<=10: raise ValueError("invalid evidence")
     ids=set()
     for s in sources:
